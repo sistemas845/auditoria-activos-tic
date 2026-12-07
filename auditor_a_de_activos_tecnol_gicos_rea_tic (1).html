@@ -1,0 +1,1362 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Auditoría de Activos Tecnológicos - Área de las TIC</title>
+    <!-- Tailwind CSS para diseño responsivo y moderno -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Fuente Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Iconos Phosphor -->
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+    <!-- Librería html5-qrcode para escaneo de códigos de barras Code 128 y QR con cámara -->
+    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f1f5f9;
+            -webkit-tap-highlight-color: transparent;
+        }
+        /* Estilos personalizados para el contenedor de cámara */
+        #reader video {
+            border-radius: 0.75rem;
+            object-fit: cover;
+        }
+        /* Animación suave para modales */
+        @keyframes fadeIn {
+            from { opacity: 0; transform: scale(0.97); }
+            to { opacity: 1; transform: scale(1); }
+        }
+        .modal-animate {
+            animation: fadeIn 0.18s ease-out forwards;
+        }
+    </style>
+</head>
+<body class="text-slate-800 antialiased min-h-screen flex flex-col">
+
+    <!-- Barra Superior Institucional -->
+    <header class="bg-slate-900 text-white shadow-lg sticky top-0 z-30">
+        <div class="max-w-6xl mx-auto px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+                <div class="bg-blue-600 p-2.5 rounded-xl shadow-inner flex items-center justify-center">
+                    <i class="ph-bold ph-barcode text-2xl text-white"></i>
+                </div>
+                <div>
+                    <h1 class="text-base sm:text-lg font-bold tracking-tight leading-tight">AUDITORÍA DE ACTIVOS TIC</h1>
+                    <p class="text-xs text-slate-300">Control e Inventario Tecnológico • Placas Code 128</p>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2">
+                <button onclick="openImportModal()" class="bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs sm:text-sm font-medium px-3 py-2.5 rounded-xl border border-slate-700 transition flex items-center gap-1.5" title="Agregar o importar más códigos">
+                    <i class="ph-bold ph-plus-circle text-blue-400 text-base"></i>
+                    <span class="hidden sm:inline">Importar / Nuevo</span>
+                </button>
+                <button onclick="exportToCSV()" class="bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-semibold px-3.5 py-2.5 rounded-xl shadow transition flex items-center gap-1.5">
+                    <i class="ph-bold ph-file-xls text-base"></i>
+                    <span>Exportar Informe</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Contenedor Principal -->
+    <main class="max-w-6xl w-full mx-auto px-4 py-5 flex-1 space-y-5">
+
+        <!-- Sección 1: Escáner Rápido (Cámara + Pistola USB/Manual) -->
+        <section class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-5">
+            <div class="flex flex-col md:flex-row gap-3 items-stretch md:items-center">
+                <!-- Botón Activar Cámara -->
+                <button id="btnToggleCamera" onclick="toggleCameraScanner()" class="bg-blue-700 hover:bg-blue-800 active:bg-blue-900 text-white font-bold px-5 py-3.5 rounded-xl shadow-md transition flex items-center justify-center gap-2.5 text-sm sm:text-base shrink-0">
+                    <i class="ph-bold ph-camera text-xl"></i>
+                    <span id="btnCameraText">Escanear con Cámara</span>
+                </button>
+
+                <!-- Respaldo: Tomar o Subir Foto de Placa -->
+                <label for="photoScanInput" class="bg-slate-100 hover:bg-slate-200 active:bg-slate-300 text-slate-800 font-semibold px-4 py-3.5 rounded-xl border border-slate-300 transition flex items-center justify-center gap-2 text-sm cursor-pointer shrink-0" title="Tomar o subir foto de la placa si el video en vivo no inicia">
+                    <i class="ph-bold ph-image text-lg text-blue-700"></i>
+                    <span>Tomar / Subir Foto</span>
+                </label>
+                <input type="file" id="photoScanInput" accept="image/*" capture="environment" class="hidden" onchange="handlePhotoSelected(event)">
+
+                <!-- Entrada rápida para Pistola Escáner / Búsqueda instantánea -->
+                <div class="relative flex-1">
+                    <div class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                        <i class="ph-bold ph-magnifying-glass text-lg"></i>
+                    </div>
+                    <input 
+                        type="text" 
+                        id="scanInput" 
+                        placeholder="Escanea con lector USB o escribe el código (ej. TIC-GOB-PC-0031)..." 
+                        class="w-full pl-10 pr-24 py-3.5 bg-slate-50 border-2 border-slate-200 focus:border-blue-600 focus:bg-white rounded-xl text-sm sm:text-base font-medium outline-none transition"
+                        autocomplete="off"
+                    >
+                    <button onclick="handleManualScanSubmit()" class="absolute right-2 top-1/2 -translate-y-1/2 bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold px-3 py-2 rounded-lg transition">
+                        Auditar
+                    </button>
+                </div>
+            </div>
+
+            <!-- Visor de Cámara (Oculto por defecto) -->
+            <div id="cameraWrapper" class="hidden mt-4 bg-slate-900 rounded-2xl p-3 sm:p-4 text-white">
+                <div class="flex items-center justify-between mb-2">
+                    <div class="flex items-center gap-2 text-xs sm:text-sm text-blue-300 font-medium">
+                        <span class="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse"></span>
+                        <span>Apunta la cámara al código de barras de la placa</span>
+                    </div>
+                    <button onclick="stopCameraScanner()" class="bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs px-3 py-1.5 rounded-lg flex items-center gap-1">
+                        <i class="ph-bold ph-x"></i> Cerrar Cámara
+                    </button>
+                </div>
+                <div id="reader" class="w-full max-w-md mx-auto overflow-hidden rounded-xl bg-black"></div>
+                <p id="cameraStatus" class="text-center text-xs text-slate-400 mt-2">Iniciando sensor óptico...</p>
+                <div id="cameraDiagnosticBox" class="hidden mt-3 bg-rose-950/70 border border-rose-500/40 rounded-xl p-3 text-left text-xs text-rose-100 space-y-1.5">
+                    <div class="flex items-center gap-1.5 font-bold text-rose-300">
+                        <i class="ph-fill ph-warning-circle text-base"></i>
+                        <span id="cameraDiagTitle">Diagnóstico de cámara</span>
+                    </div>
+                    <p id="cameraDiagCode" class="font-mono text-[11px] text-rose-200"></p>
+                    <p id="cameraDiagGuide" class="text-rose-100/90 leading-relaxed"></p>
+                    <div id="cameraDiagActions" class="pt-1 flex flex-wrap gap-2 hidden">
+                        <button type="button" onclick="openPhotoScanFromDiag()" class="bg-blue-600 hover:bg-blue-500 text-white font-semibold px-3 py-1.5 rounded-lg transition flex items-center gap-1.5">
+                            <i class="ph-bold ph-image"></i>
+                            <span>Usar Tomar / Subir Foto</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Panel de Respaldo por Foto de Placa (Oculto por defecto) -->
+            <div id="photoFallbackWrapper" class="hidden mt-4 bg-slate-50 border border-slate-200 rounded-2xl p-3.5 sm:p-4">
+                <div class="flex items-center justify-between gap-2 mb-3">
+                    <div class="flex items-center gap-2 text-xs sm:text-sm font-bold text-slate-800">
+                        <i class="ph-fill ph-camera-plus text-blue-700 text-lg"></i>
+                        <span>Verificación por Foto de Placa</span>
+                    </div>
+                    <button type="button" onclick="closePhotoFallback()" class="bg-white hover:bg-slate-100 border border-slate-200 text-slate-600 text-xs font-semibold px-2.5 py-1 rounded-lg flex items-center gap-1">
+                        <i class="ph-bold ph-x"></i> Cerrar
+                    </button>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
+                    <div class="bg-slate-900 rounded-xl overflow-hidden flex items-center justify-center min-h-[150px] p-2">
+                        <img id="photoPreviewImg" src="" alt="Vista previa de la placa" class="max-h-48 w-auto rounded-lg object-contain hidden">
+                        <span id="photoPreviewPlaceholder" class="text-xs text-slate-400">Sin imagen cargada</span>
+                    </div>
+
+                    <div class="space-y-2.5">
+                        <p id="photoScanStatus" class="text-xs text-slate-600 font-medium">
+                            Selecciona o confirma el código leído en la foto para abrir su ficha de auditoría.
+                        </p>
+                        <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                            Código de la placa (SKU)
+                        </label>
+                        <div class="flex gap-2">
+                            <input
+                                type="text"
+                                id="photoDetectedCodeInput"
+                                list="knownSkuDatalist"
+                                placeholder="Ej. TIC-GOB-PC-0031"
+                                class="flex-1 px-3 py-2.5 bg-white border border-slate-300 rounded-xl text-sm font-mono font-bold outline-none focus:border-blue-600"
+                            >
+                            <button type="button" onclick="confirmPhotoCodeAudit()" class="bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition shrink-0">
+                                Abrir Ficha
+                            </button>
+                        </div>
+                        <datalist id="knownSkuDatalist"></datalist>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Sección 2: Panel de Control (KPIs y Barra de Progreso) -->
+        <section class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            <div onclick="setFilterStatus('TODOS')" class="cursor-pointer bg-white rounded-2xl p-4 border border-slate-200 shadow-sm hover:border-blue-400 transition">
+                <div class="flex items-center justify-between text-slate-500 text-xs font-semibold uppercase">
+                    <span>Total Placas</span>
+                    <i class="ph-fill ph-stack text-blue-600 text-lg"></i>
+                </div>
+                <div class="mt-2 flex items-baseline gap-2">
+                    <span id="statTotal" class="text-2xl sm:text-3xl font-extrabold text-slate-900">79</span>
+                    <span class="text-xs text-slate-400" id="statUniqueCodes">(43 únicos)</span>
+                </div>
+            </div>
+
+            <div onclick="setFilterStatus('Auditado OK')" class="cursor-pointer bg-white rounded-2xl p-4 border border-slate-200 shadow-sm hover:border-emerald-400 transition">
+                <div class="flex items-center justify-between text-emerald-700 text-xs font-semibold uppercase">
+                    <span>Auditados OK</span>
+                    <i class="ph-fill ph-check-circle text-emerald-600 text-lg"></i>
+                </div>
+                <div class="mt-2 flex items-baseline gap-2">
+                    <span id="statOk" class="text-2xl sm:text-3xl font-extrabold text-emerald-600">0</span>
+                    <span id="statOkPct" class="text-xs font-semibold text-emerald-600/80">0%</span>
+                </div>
+            </div>
+
+            <div onclick="setFilterStatus('Con novedad')" class="cursor-pointer bg-white rounded-2xl p-4 border border-slate-200 shadow-sm hover:border-rose-400 transition">
+                <div class="flex items-center justify-between text-rose-700 text-xs font-semibold uppercase">
+                    <span>Con Novedad</span>
+                    <i class="ph-fill ph-warning-circle text-rose-600 text-lg"></i>
+                </div>
+                <div class="mt-2 flex items-baseline gap-2">
+                    <span id="statIssue" class="text-2xl sm:text-3xl font-extrabold text-rose-600">0</span>
+                    <span class="text-xs text-slate-400">requieren revisión</span>
+                </div>
+            </div>
+
+            <div onclick="setFilterStatus('Pendiente')" class="cursor-pointer bg-white rounded-2xl p-4 border border-slate-200 shadow-sm hover:border-amber-400 transition">
+                <div class="flex items-center justify-between text-amber-700 text-xs font-semibold uppercase">
+                    <span>Pendientes</span>
+                    <i class="ph-fill ph-clock text-amber-500 text-lg"></i>
+                </div>
+                <div class="mt-2 flex items-baseline gap-2">
+                    <span id="statPending" class="text-2xl sm:text-3xl font-extrabold text-amber-600">79</span>
+                    <span class="text-xs text-slate-400">por verificar</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- Barra de Progreso General -->
+        <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
+            <div class="flex items-center justify-between text-xs sm:text-sm font-semibold mb-2">
+                <span class="text-slate-700">Progreso General de Auditoría TIC</span>
+                <span id="progressLabel" class="text-blue-700 font-bold">0 de 79 placas verificadas (0%)</span>
+            </div>
+            <div class="w-full bg-slate-100 rounded-full h-3 overflow-hidden flex">
+                <div id="barOk" class="bg-emerald-500 h-full transition-all duration-300" style="width: 0%"></div>
+                <div id="barIssue" class="bg-rose-500 h-full transition-all duration-300" style="width: 0%"></div>
+            </div>
+        </div>
+
+        <!-- Sección 3: Filtros y Lista de Activos -->
+        <section class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+            <!-- Barra de filtros -->
+            <div class="p-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/70">
+                <div class="flex flex-wrap items-center gap-1.5" id="filterPills">
+                    <button onclick="setFilterStatus('TODOS')" data-filter="TODOS" class="filter-btn bg-slate-900 text-white text-xs font-semibold px-3 py-2 rounded-xl transition">Todos</button>
+                    <button onclick="setFilterStatus('Pendiente')" data-filter="Pendiente" class="filter-btn bg-white text-slate-600 hover:bg-slate-100 border border-slate-200 text-xs font-semibold px-3 py-2 rounded-xl transition">Pendientes</button>
+                    <button onclick="setFilterStatus('Auditado OK')" data-filter="Auditado OK" class="filter-btn bg-white text-slate-600 hover:bg-slate-100 border border-slate-200 text-xs font-semibold px-3 py-2 rounded-xl transition">Auditados OK</button>
+                    <button onclick="setFilterStatus('Con novedad')" data-filter="Con novedad" class="filter-btn bg-white text-slate-600 hover:bg-slate-100 border border-slate-200 text-xs font-semibold px-3 py-2 rounded-xl transition">Con Novedad</button>
+                </div>
+
+                <div class="flex items-center gap-2">
+                    <select id="viewModeSelect" onchange="renderAssets()" class="bg-white border border-slate-200 text-slate-700 text-xs font-semibold px-3 py-2 rounded-xl outline-none focus:border-blue-600">
+                        <option value="individual">Vista: 79 Placas Individuales</option>
+                        <option value="grouped">Vista: Agrupada por Código Único</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- Tabla / Tarjetas de Inventario -->
+            <div id="assetsListContainer" class="divide-y divide-slate-100">
+                <!-- Renderizado dinámico por JS -->
+            </div>
+
+            <!-- Pie de tabla con opción de reinicio -->
+            <div class="p-4 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+                <span id="showingCountText">Mostrando 79 registros</span>
+                <button onclick="confirmResetData()" class="text-rose-600 hover:text-rose-700 font-semibold flex items-center gap-1">
+                    <i class="ph-bold ph-arrow-counter-clockwise"></i> Restablecer inventario inicial
+                </button>
+            </div>
+        </section>
+    </main>
+
+    <!-- MODAL 1: Ficha de Auditoría del Activo -->
+    <div id="auditModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto">
+        <div class="bg-white w-full max-w-xl rounded-t-3xl sm:rounded-2xl shadow-2xl border border-slate-200 modal-animate overflow-hidden my-auto">
+            <!-- Cabecera Modal -->
+            <div class="bg-slate-900 text-white px-5 py-4 flex items-center justify-between">
+                <div>
+                    <span class="text-[11px] uppercase tracking-wider text-blue-300 font-bold">Activo Tecnológico • Área TIC</span>
+                    <h2 id="modalSkuTitle" class="text-xl font-extrabold tracking-tight">TIC-GOB-PC-0031</h2>
+                </div>
+                <button onclick="closeAuditModal()" class="bg-slate-800 hover:bg-slate-700 text-slate-300 p-2 rounded-xl transition">
+                    <i class="ph-bold ph-x text-lg"></i>
+                </button>
+            </div>
+
+            <!-- Selector de unidad si el código tiene múltiples placas (ej. 3 unidades) -->
+            <div id="duplicateUnitBanner" class="hidden bg-amber-50 border-b border-amber-200 px-5 py-3">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div class="text-xs text-amber-900 font-medium flex items-center gap-1.5">
+                        <i class="ph-fill ph-copy text-amber-600 text-base"></i>
+                        <span>Este código tiene <strong id="dupCountText">3</strong> placas registradas en la lista:</span>
+                    </div>
+                    <select id="unitSelector" onchange="switchSelectedUnit(this.value)" class="bg-white border border-amber-300 text-amber-950 text-xs font-bold px-2.5 py-1.5 rounded-lg outline-none">
+                    </select>
+                </div>
+            </div>
+
+            <!-- Formulario de Auditoría -->
+            <form id="auditForm" onsubmit="saveAudit(event)" class="p-5 space-y-4 max-h-[80vh] overflow-y-auto">
+                <input type="hidden" id="editAssetId">
+
+                <!-- Checklist Rápido de Verificación Física -->
+                <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-2.5">
+                    <p class="text-xs font-bold uppercase tracking-wider text-slate-600">Lista de Chequeo en Sitio</p>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <label class="flex items-center gap-2.5 bg-white p-2.5 rounded-lg border border-slate-200 cursor-pointer hover:border-blue-400">
+                            <input type="checkbox" id="chkLabel" class="w-4 h-4 text-blue-600 rounded focus:ring-blue-500">
+                            <span class="text-xs font-semibold text-slate-700">Placa física legible y pegada</span>
+                        </label>
+                        <label class="flex items-center gap-2.5 bg-white p-2.5 rounded-lg border border-slate-200 cursor-pointer hover:border-blue-400">
+                            <input type="checkbox" id="chkPower" class="w-4 h-4 text-blue-600 rounded focus:ring-blue-500">
+                            <span class="text-xs font-semibold text-slate-700">Equipo enciende / operativo</span>
+                        </label>
+                        <label class="flex items-center gap-2.5 bg-white p-2.5 rounded-lg border border-slate-200 cursor-pointer hover:border-blue-400">
+                            <input type="checkbox" id="chkPeripherals" class="w-4 h-4 text-blue-600 rounded focus:ring-blue-500">
+                            <span class="text-xs font-semibold text-slate-700">Periféricos / cables completos</span>
+                        </label>
+                        <label class="flex items-center gap-2.5 bg-white p-2.5 rounded-lg border border-slate-200 cursor-pointer hover:border-blue-400">
+                            <input type="checkbox" id="chkLocation" class="w-4 h-4 text-blue-600 rounded focus:ring-blue-500">
+                            <span class="text-xs font-semibold text-slate-700">Ubicación y usuario coinciden</span>
+                        </label>
+                    </div>
+                </div>
+
+                <!-- Datos del Equipo -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1">Tipo de Equipo</label>
+                        <select id="editType" class="w-full px-3 py-2.5 bg-white border border-slate-300 rounded-xl text-sm font-medium outline-none focus:border-blue-600">
+                            <option value="Computador (PC)">Computador (PC)</option>
+                            <option value="Portátil">Portátil</option>
+                            <option value="Cámara">Cámara</option>
+                            <option value="Monitor">Monitor</option>
+                            <option value="Impresora / Escáner">Impresora / Escáner</option>
+                            <option value="Equipo de Red">Equipo de Red</option>
+                            <option value="Otro Activo TIC">Otro Activo TIC</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1">Marca</label>
+                        <input type="text" id="editBrand" placeholder="Ej. HP, Lenovo, Hikvision..." class="w-full px-3 py-2.5 bg-white border border-slate-300 rounded-xl text-sm font-medium outline-none focus:border-blue-600">
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1">Ubicación / Oficina / Dependencia</label>
+                        <input type="text" id="editLocation" placeholder="Ej. Despacho, Secretaría, TIC..." class="w-full px-3 py-2.5 bg-white border border-slate-300 rounded-xl text-sm font-medium outline-none focus:border-blue-600">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1">Responsable Asignado</label>
+                        <input type="text" id="editResponsible" placeholder="Nombre del funcionario..." class="w-full px-3 py-2.5 bg-white border border-slate-300 rounded-xl text-sm font-medium outline-none focus:border-blue-600">
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1">Estado Físico / Técnico</label>
+                        <select id="editPhysicalState" class="w-full px-3 py-2.5 bg-white border border-slate-300 rounded-xl text-sm font-medium outline-none focus:border-blue-600">
+                            <option value="Operativo">Operativo (Buen estado)</option>
+                            <option value="Con fallas">Con fallas leves</option>
+                            <option value="En reparación">En reparación / Soporte TIC</option>
+                            <option value="De baja">Para dar de baja / Obsoleto</option>
+                            <option value="No encontrado">No encontrado en sitio</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1">Resultado de Auditoría</label>
+                        <select id="editAuditStatus" class="w-full px-3 py-2.5 bg-white border border-slate-300 rounded-xl text-sm font-bold outline-none focus:border-blue-600">
+                            <option value="Auditado OK">✅ Auditado OK (Todo en orden)</option>
+                            <option value="Con novedad">⚠️ Con novedad (Reportar hallazgo)</option>
+                            <option value="Pendiente">⏳ Pendiente</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 mb-1">Observaciones / Hallazgos de Auditoría</label>
+                    <textarea id="editNotes" rows="2" placeholder="Escribe detalles relevantes, serial, estado de pantalla, teclado o novedades..." class="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm outline-none focus:border-blue-600"></textarea>
+                </div>
+
+                <div id="lastAuditTimestamp" class="text-xs text-slate-400 italic"></div>
+
+                <!-- Botones de Acción -->
+                <div class="pt-2 flex flex-col sm:flex-row gap-2.5">
+                    <button type="submit" class="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 px-4 rounded-xl shadow-md transition flex items-center justify-center gap-2">
+                        <i class="ph-bold ph-check-circle text-lg"></i>
+                        <span>Confirmar y Guardar Auditoría</span>
+                    </button>
+                    <button type="button" onclick="closeAuditModal()" class="bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold py-3 px-4 rounded-xl transition">
+                        Cancelar
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL 2: Importar / Agregar Activos -->
+    <div id="importModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="bg-white w-full max-w-lg rounded-2xl shadow-2xl border border-slate-200 modal-animate overflow-hidden">
+            <div class="bg-slate-900 text-white px-5 py-4 flex items-center justify-between">
+                <h3 class="font-bold text-base flex items-center gap-2">
+                    <i class="ph-bold ph-plus-circle text-blue-400"></i> Agregar o Importar Códigos
+                </h3>
+                <button onclick="closeImportModal()" class="text-slate-400 hover:text-white">
+                    <i class="ph-bold ph-x text-lg"></i>
+                </button>
+            </div>
+            <div class="p-5 space-y-4">
+                <p class="text-xs text-slate-600">
+                    Pega una lista de códigos desde Excel (uno por línea) o escribe un nuevo código para añadirlo al inventario de auditoría.
+                </p>
+                <textarea id="importTextarea" rows="5" placeholder="TIC-GOB-PC-0040&#10;TIC-GOB-CAM-01&#10;TIC-GOB-IMP-005" class="w-full p-3 border border-slate-300 rounded-xl text-sm font-mono outline-none focus:border-blue-600"></textarea>
+                <div class="flex justify-end gap-2">
+                    <button onclick="closeImportModal()" class="px-4 py-2.5 rounded-xl bg-slate-100 text-slate-700 text-sm font-semibold">Cancelar</button>
+                    <button onclick="processImportCodes()" class="px-4 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-sm font-bold">Agregar al Inventario</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL 3: Confirmación / Mensaje Personalizado (Reemplaza alert/confirm) -->
+    <div id="customDialog" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="bg-white w-full max-w-sm rounded-2xl shadow-2xl border border-slate-200 p-5 modal-animate space-y-4">
+            <div class="flex items-start gap-3">
+                <div id="dialogIcon" class="p-2.5 rounded-xl bg-blue-100 text-blue-700 shrink-0">
+                    <i class="ph-bold ph-info text-xl"></i>
+                </div>
+                <div>
+                    <h4 id="dialogTitle" class="font-bold text-slate-900 text-base">Aviso</h4>
+                    <p id="dialogMessage" class="text-xs sm:text-sm text-slate-600 mt-1"></p>
+                </div>
+            </div>
+            <div id="dialogButtons" class="flex justify-end gap-2 pt-1"></div>
+        </div>
+    </div>
+
+    <!-- Notificación Toast Flotante -->
+    <div id="toast" class="fixed bottom-5 right-5 z-50 transform translate-y-20 opacity-0 transition-all duration-300 bg-slate-900 text-white px-4 py-3 rounded-xl shadow-xl flex items-center gap-2.5 text-sm font-medium pointer-events-none">
+        <i id="toastIcon" class="ph-fill ph-check-circle text-emerald-400 text-lg"></i>
+        <span id="toastText">Guardado correctamente</span>
+    </div>
+
+    <script>
+        // =========================================================================
+        // 1. BASE DE DATOS INICIAL (79 PLACAS DE AUDITORÍA TIC) Y PERSISTENCIA
+        // =========================================================================
+        const STORAGE_KEY = "TIC_GOB_AUDITORIA_ACTIVOS_V1";
+
+        const INITIAL_SKU_LIST = [
+            "TIC-GOB-PC-0031", "TIC-GOB-PC-0031", "TIC-GOB-PC-0031", "TIC-GOB-PC-0031",
+            "TIC-GOB-PC-0017", "TIC-GOB-PC-0017", "TIC-GOB-PC-0017",
+            "TIC-GOB-PC-0021", "TIC-GOB-PC-0021", "TIC-GOB-PC-0021", "TIC-GOB-PC-0021", "TIC-GOB-PC-0021", "TIC-GOB-PC-0021",
+            "TIC-GOB-PC-0028", "TIC-GOB-PC-0028",
+            "TIC-GOB-PC-0015", "TIC-GOB-PC-0015",
+            "TIC-GOB-PC-0029",
+            "TIC-GOB-PC-0019", "TIC-GOB-PC-0019", "TIC-GOB-PC-0019",
+            "TIC-GOB-PC-0024", "TIC-GOB-PC-0024",
+            "TIC-GOB-PC-0027", "TIC-GOB-PC-0027",
+            "TIC-GOB-PC-0026", "TIC-GOB-PC-0026",
+            "TIC-GOB-PC-0001", "TIC-GOB-PC-0001",
+            "TIC-GOB-PC-0030", "TIC-GOB-PC-0030", "TIC-GOB-PC-0030",
+            "TIC-GOB-PC-0025",
+            "TIC-GOB-PC-0009",
+            "TIC-GOB-PC-0032", "TIC-GOB-PC-0032",
+            "TIC-GOB-PC-0036", "TIC-GOB-PC-0036",
+            "TIC-GOB-PC-0020", "TIC-GOB-PC-0020",
+            "TIC-GOB-PC-0014", "TIC-GOB-PC-0014", "TIC-GOB-PC-0014", "TIC-GOB-PC-0014", "TIC-GOB-PC-0014", "TIC-GOB-PC-0014",
+            "TIC-GOB-PC-0011",
+            "TIC-GOB-PC-0033", "TIC-GOB-PC-0033", "TIC-GOB-PC-0033",
+            "TIC-GOB-PC-0022", "TIC-GOB-PC-0022", "TIC-GOB-PC-0022",
+            "TIC-GOB-PC-0012",
+            "TIC-GOB-PC-0007",
+            "TIC-GOB-PC-0013",
+            "TIC-GOB-PC-0018", "TIC-GOB-PC-0018",
+            "TIC-GOB-PC-0034", "TIC-GOB-PC-0034", "TIC-GOB-PC-0034",
+            "TIC-GOB-PC-0008", "TIC-GOB-PC-0008",
+            "TIC-GOB-PC-0023",
+            "TIC-GOB-PC-0010", "TIC-GOB-PC-0010",
+            "TIC-GOB-PC-0006",
+            "TIC-GOB-PC-0016",
+            "TIC-GOB-PC-0035",
+            "TIC-GOB-PC-0003", "TIC-GOB-PC-0003", "TIC-GOB-PC-0003",
+            "TIC-GOB-PC-0004",
+            "TIC-GOB-PC-0005",
+            "TIC-GOB-PC-0002",
+            "TIC-GOB-CAM-00", "TIC-GOB-CAM-00", "TIC-GOB-CAM-00"
+        ];
+
+        let assets = [];
+        let currentFilterStatus = "TODOS";
+        let html5QrCode = null;
+        let isCameraRunning = false;
+
+        function inferAssetDefaults(sku) {
+            const upper = String(sku || "").toUpperCase();
+            if (upper.includes("-CAM-")) {
+                return { type: "Cámara", brand: "" };
+            }
+            if (upper.includes("-PORT-") || upper.includes("-LAP-")) {
+                return { type: "Portátil", brand: "HP" };
+            }
+            if (upper.includes("-MON-")) {
+                return { type: "Monitor", brand: "" };
+            }
+            if (upper.includes("-IMP-")) {
+                return { type: "Impresora / Escáner", brand: "" };
+            }
+            if (upper.includes("-RED-") || upper.includes("-SW-") || upper.includes("-AP-")) {
+                return { type: "Equipo de Red", brand: "" };
+            }
+            return { type: "Computador (PC)", brand: "HP" };
+        }
+
+        function buildInitialAssets() {
+            const totalCounts = {};
+            INITIAL_SKU_LIST.forEach(sku => {
+                totalCounts[sku] = (totalCounts[sku] || 0) + 1;
+            });
+
+            const seenCounts = {};
+            return INITIAL_SKU_LIST.map((sku, idx) => {
+                seenCounts[sku] = (seenCounts[sku] || 0) + 1;
+                const defaults = inferAssetDefaults(sku);
+                return {
+                    id: `ACT-${String(idx + 1).padStart(3, "0")}`,
+                    sku,
+                    unitIndex: seenCounts[sku],
+                    totalUnitsForSku: totalCounts[sku],
+                    type: defaults.type,
+                    brand: defaults.brand,
+                    location: "",
+                    responsible: "",
+                    physicalState: "Operativo",
+                    auditStatus: "Pendiente",
+                    checks: {
+                        label: true,
+                        power: true,
+                        peripherals: true,
+                        location: true
+                    },
+                    notes: "",
+                    auditedAt: null
+                };
+            });
+        }
+
+        function saveInventory() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(assets));
+            } catch (err) {
+                console.warn("No se pudo guardar en localStorage:", err);
+            }
+        }
+
+        function loadInventory() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    if (Array.isArray(parsed) && parsed.length > 0) {
+                        assets = parsed;
+                        return;
+                    }
+                }
+            } catch (err) {
+                console.warn("No se pudo leer el inventario guardado:", err);
+            }
+            assets = buildInitialAssets();
+            saveInventory();
+        }
+
+        function refreshKnownSkuDatalist() {
+            const datalist = document.getElementById("knownSkuDatalist");
+            if (!datalist) return;
+            const uniqueSkus = Array.from(new Set(assets.map(a => a.sku))).sort();
+            datalist.innerHTML = uniqueSkus.map(sku => `<option value="${sku}"></option>`).join("");
+        }
+
+        function setCameraDiagnostic(title, technicalCode, guide, showPhotoAction = false) {
+            const box = document.getElementById("cameraDiagnosticBox");
+            const titleEl = document.getElementById("cameraDiagTitle");
+            const codeEl = document.getElementById("cameraDiagCode");
+            const guideEl = document.getElementById("cameraDiagGuide");
+            const actionsEl = document.getElementById("cameraDiagActions");
+
+            if (!title) {
+                box.classList.add("hidden");
+                titleEl.textContent = "";
+                codeEl.textContent = "";
+                guideEl.textContent = "";
+                actionsEl.classList.add("hidden");
+                return;
+            }
+
+            box.classList.remove("hidden");
+            titleEl.textContent = title;
+            codeEl.textContent = technicalCode ? `Detalle técnico: ${technicalCode}` : "";
+            guideEl.textContent = guide;
+            actionsEl.classList.toggle("hidden", !showPhotoAction);
+        }
+
+        function isEmbeddedInIframe() {
+            try {
+                return window.self !== window.top;
+            } catch (e) {
+                return true;
+            }
+        }
+
+        function openPhotoScanFromDiag() {
+            const fileInput = document.getElementById("photoScanInput");
+            if (fileInput) {
+                fileInput.click();
+            }
+        }
+
+        function diagnoseCameraError(err) {
+            const errName = (err && (err.name || err.message)) ? String(err.name || err.message) : "ErrorDesconocido";
+            const inIframe = isEmbeddedInIframe();
+
+            if (!window.isSecureContext) {
+                return {
+                    title: "Contexto no seguro (se requiere HTTPS o localhost)",
+                    code: `InsecureContext (${errName})`,
+                    guide: "Los navegadores modernos bloquean el acceso directo a la cámara cuando la página no se abre en HTTPS o localhost (por ejemplo, en vistas embebidas no seguras o archivos locales restringidos). Usa 'Tomar / Subir Foto', el lector USB o el buscador por código.",
+                    showPhotoAction: true
+                };
+            }
+
+            if (errName.includes("NotAllowedError") || errName.includes("Permission")) {
+                if (inIframe) {
+                    return {
+                        title: "Bloqueado por marco insertado (Google Sites / iframe)",
+                        code: `${errName} (EmbeddedFrame)`,
+                        guide: "En Google Sites el código corre dentro de un marco (iframe) que por defecto no habilita la cámara en vivo (allow='camera'). Para cámara en vivo, abre el HTML directamente en una pestaña del navegador o en un hosting/App independiente; aquí en Google Sites usa 'Tomar / Subir Foto', lector USB o el buscador.",
+                        showPhotoAction: true
+                    };
+                }
+                return {
+                    title: "Permiso de cámara denegado o bloqueado",
+                    code: errName,
+                    guide: "Abre los ajustes del sitio en el navegador (ícono junto a la URL), activa 'Cámara' en Permitir y verifica que el sistema operativo (Android/iOS/Windows) permita el acceso al navegador.",
+                    showPhotoAction: true
+                };
+            }
+
+            if (errName.includes("NotFoundError") || errName.includes("DevicesNotFoundError")) {
+                return {
+                    title: "No se detectó ninguna cámara disponible",
+                    code: errName,
+                    guide: "Este dispositivo no reportó una cámara activa al navegador. Si estás en un PC sin cámara, usa el buscador, lector USB o 'Tomar / Subir Foto'.",
+                    showPhotoAction: true
+                };
+            }
+
+            if (errName.includes("NotReadableError") || errName.includes("TrackStartError")) {
+                return {
+                    title: "La cámara está ocupada o bloqueada por otra aplicación",
+                    code: errName,
+                    guide: "Cierra otras pestañas, videollamadas o apps que usen la cámara (Zoom, WhatsApp, cámara del sistema) y vuelve a intentar.",
+                    showPhotoAction: true
+                };
+            }
+
+            if (errName.includes("OverconstrainedError") || errName.includes("ConstraintNotSatisfiedError")) {
+                return {
+                    title: "La cámara no soporta la configuración solicitada",
+                    code: errName,
+                    guide: "Intenta nuevamente o usa 'Tomar / Subir Foto' para capturar la placa y abrir su auditoría.",
+                    showPhotoAction: true
+                };
+            }
+
+            return {
+                title: "No se pudo iniciar la transmisión de cámara",
+                code: errName,
+                guide: "Verifica permisos del navegador y del sistema, o usa 'Tomar / Subir Foto', lector USB o el buscador directo por código.",
+                showPhotoAction: true
+            };
+        }
+
+        // Prueba cascada con navigator.mediaDevices.getUserMedia:
+        // 1) Cámara trasera ideal ('environment'), 2) Cámara frontal ('user'), 3) Respaldo general ({ video: true })
+        async function probeGetUserMediaFallback() {
+            if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function") {
+                throw new Error("MediaDevicesUnavailable");
+            }
+
+            const attempts = [
+                { video: { facingMode: { ideal: "environment" } }, audio: false },
+                { video: { facingMode: "user" }, audio: false },
+                { video: true, audio: false }
+            ];
+
+            let lastError = null;
+            for (const constraints of attempts) {
+                try {
+                    const stream = await navigator.mediaDevices.getUserMedia(constraints);
+                    stream.getTracks().forEach(track => track.stop());
+                    return constraints;
+                } catch (err) {
+                    lastError = err;
+                }
+            }
+            throw lastError || new Error("GetUserMediaFailed");
+        }
+
+        async function toggleCameraScanner() {
+            if (isCameraRunning) {
+                await stopCameraScanner();
+            } else {
+                await startCameraScanner();
+            }
+        }
+
+        async function startCameraScanner() {
+            const wrapper = document.getElementById("cameraWrapper");
+            const statusEl = document.getElementById("cameraStatus");
+            const btnText = document.getElementById("btnCameraText");
+
+            wrapper.classList.remove("hidden");
+            setCameraDiagnostic(null);
+            statusEl.textContent = "Verificando contexto seguro y disponibilidad de cámara...";
+
+            if (!window.isSecureContext) {
+                const diag = diagnoseCameraError(new Error("NonSecureContext"));
+                statusEl.textContent = "No se pudo iniciar la cámara en este contexto.";
+                setCameraDiagnostic(diag.title, diag.code, diag.guide, diag.showPhotoAction);
+                showToast("Contexto no seguro: usa Foto o Buscador", "error");
+                return;
+            }
+
+            try {
+                await probeGetUserMediaFallback();
+
+                if (!html5QrCode) {
+                    html5QrCode = new Html5Qrcode("reader");
+                }
+
+                const config = {
+                    fps: 12,
+                    qrbox: { width: 280, height: 120 },
+                    formatsToSupport: [
+                        Html5QrcodeSupportedFormats.CODE_128,
+                        Html5QrcodeSupportedFormats.CODE_39,
+                        Html5QrcodeSupportedFormats.QR_CODE,
+                        Html5QrcodeSupportedFormats.EAN_13
+                    ]
+                };
+
+                try {
+                    await html5QrCode.start(
+                        { facingMode: { ideal: "environment" } },
+                        config,
+                        (decodedText) => {
+                            playBeep();
+                            stopCameraScanner();
+                            processScannedCode(decodedText.trim());
+                        },
+                        () => { /* Ignorar lecturas fallidas cuadro a cuadro */ }
+                    );
+                } catch (envErr) {
+                    // Respaldo con cualquier cámara disponible si 'environment' falla en html5-qrcode
+                    await html5QrCode.start(
+                        { facingMode: "user" },
+                        config,
+                        (decodedText) => {
+                            playBeep();
+                            stopCameraScanner();
+                            processScannedCode(decodedText.trim());
+                        },
+                        () => { /* Ignorar lecturas fallidas cuadro a cuadro */ }
+                    );
+                }
+
+                isCameraRunning = true;
+                btnText.textContent = "Detener Cámara";
+                statusEl.textContent = "Cámara activa. Centra las barras negras dentro del recuadro.";
+            } catch (err) {
+                console.error("Error de cámara:", err);
+                const diag = diagnoseCameraError(err);
+                statusEl.textContent = "No se pudo iniciar la cámara.";
+                setCameraDiagnostic(diag.title, diag.code, diag.guide, diag.showPhotoAction);
+                showToast("No se pudo iniciar la cámara", "error");
+            }
+        }
+
+        async function stopCameraScanner() {
+            const wrapper = document.getElementById("cameraWrapper");
+            const btnText = document.getElementById("btnCameraText");
+            if (html5QrCode && isCameraRunning) {
+                try {
+                    await html5QrCode.stop();
+                } catch (e) {
+                    console.warn(e);
+                }
+            }
+            isCameraRunning = false;
+            wrapper.classList.add("hidden");
+            btnText.textContent = "Escanear con Cámara";
+        }
+
+        // Respaldo por Foto: cargar imagen, intentar decodificar con html5-qrcode y permitir confirmar/seleccionar código
+        async function handlePhotoSelected(event) {
+            const file = event.target.files && event.target.files[0];
+            if (!file) return;
+
+            refreshKnownSkuDatalist();
+            const fallbackBox = document.getElementById("photoFallbackWrapper");
+            const previewImg = document.getElementById("photoPreviewImg");
+            const placeholderEl = document.getElementById("photoPreviewPlaceholder");
+            const statusEl = document.getElementById("photoScanStatus");
+            const codeInput = document.getElementById("photoDetectedCodeInput");
+
+            const objectUrl = URL.createObjectURL(file);
+            previewImg.src = objectUrl;
+            previewImg.classList.remove("hidden");
+            placeholderEl.classList.add("hidden");
+            fallbackBox.classList.remove("hidden");
+            codeInput.value = "";
+            statusEl.textContent = "Analizando imagen de la placa...";
+
+            try {
+                if (typeof Html5Qrcode !== "undefined") {
+                    const tempScanner = html5QrCode || new Html5Qrcode("reader");
+                    const decoded = await tempScanner.scanFile(file, true);
+                    if (decoded && decoded.trim()) {
+                        codeInput.value = decoded.trim();
+                        statusEl.textContent = `Código leído en la foto: ${decoded.trim()}. Verifica y abre la ficha.`;
+                        playBeep();
+                        return;
+                    }
+                }
+            } catch (scanErr) {
+                console.warn("Decodificación automática de foto no disponible o sin lectura clara:", scanErr);
+            }
+
+            statusEl.textContent = "Foto cargada. Selecciona o escribe el código de la placa y pulsa 'Abrir Ficha'.";
+            codeInput.focus();
+        }
+
+        function confirmPhotoCodeAudit() {
+            const codeVal = document.getElementById("photoDetectedCodeInput").value.trim();
+            if (!codeVal) {
+                showToast("Escribe o selecciona un código de placa", "error");
+                return;
+            }
+            processScannedCode(codeVal);
+        }
+
+        function closePhotoFallback() {
+            document.getElementById("photoFallbackWrapper").classList.add("hidden");
+            const fileInput = document.getElementById("photoScanInput");
+            if (fileInput) fileInput.value = "";
+        }
+
+        // Beep acústico generado por navegador al escanear
+        function playBeep() {
+            try {
+                const ctx = new (window.AudioContext || window.webkitAudioContext)();
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = "sine";
+                osc.frequency.setValueAtTime(880, ctx.currentTime);
+                gain.gain.setValueAtTime(0.15, ctx.currentTime);
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.start();
+                osc.stop(ctx.currentTime + 0.12);
+            } catch (e) {}
+        }
+
+        // Procesar código escaneado o ingresado
+        function processScannedCode(rawCode) {
+            if (!rawCode) return;
+            // Limpiar posibles asteriscos si escanearon Code 39
+            const cleanCode = rawCode.replace(/^\*+|\*+$/g, "").trim();
+
+            // Buscar coincidencias exactas (ignorando mayúsculas/minúsculas)
+            const matches = assets.filter(a => a.sku.toLowerCase() === cleanCode.toLowerCase());
+
+            if (matches.length > 0) {
+                // Priorizar la primera unidad pendiente si hay duplicados
+                const target = matches.find(m => m.auditStatus === "Pendiente") || matches[0];
+                openAuditModal(target.id);
+                showToast(`Código detectado: ${target.sku}`);
+            } else {
+                // Ofrecer crear el activo al instante si no existe
+                showCustomDialog({
+                    title: "Código no registrado en inventario",
+                    message: `El código "${cleanCode}" no está en la lista actual. ¿Deseas registrarlo ahora y abrir su ficha de auditoría?`,
+                    confirmText: "Crear y Auditar",
+                    onConfirm: () => {
+                        const newAsset = addSingleAsset(cleanCode);
+                        openAuditModal(newAsset.id);
+                    }
+                });
+            }
+        }
+
+        function handleManualScanSubmit() {
+            const input = document.getElementById("scanInput");
+            const val = input.value.trim();
+            if (val) {
+                processScannedCode(val);
+            }
+        }
+
+        // =========================================================================
+        // 3. RENDERIZADO DE ESTADÍSTICAS Y LISTA DE ACTIVOS
+        // =========================================================================
+        function updateDashboardStats() {
+            const total = assets.length;
+            const ok = assets.filter(a => a.auditStatus === "Auditado OK").length;
+            const issue = assets.filter(a => a.auditStatus === "Con novedad").length;
+            const pending = assets.filter(a => a.auditStatus === "Pendiente").length;
+            const uniqueCount = new Set(assets.map(a => a.sku)).size;
+
+            const auditedTotal = ok + issue;
+            const pctTotal = total > 0 ? Math.round((auditedTotal / total) * 100) : 0;
+            const pctOk = total > 0 ? Math.round((ok / total) * 100) : 0;
+            const pctIssue = total > 0 ? Math.round((issue / total) * 100) : 0;
+
+            document.getElementById("statTotal").textContent = total;
+            document.getElementById("statUniqueCodes").textContent = `(${uniqueCount} únicos)`;
+            document.getElementById("statOk").textContent = ok;
+            document.getElementById("statOkPct").textContent = `${pctOk}%`;
+            document.getElementById("statIssue").textContent = issue;
+            document.getElementById("statPending").textContent = pending;
+
+            document.getElementById("progressLabel").textContent = `${auditedTotal} de ${total} placas verificadas (${pctTotal}%)`;
+            document.getElementById("barOk").style.width = `${pctOk}%`;
+            document.getElementById("barIssue").style.width = `${pctIssue}%`;
+        }
+
+        function setFilterStatus(status) {
+            currentFilterStatus = status;
+            document.querySelectorAll(".filter-btn").forEach(btn => {
+                if (btn.dataset.filter === status) {
+                    btn.className = "filter-btn bg-slate-900 text-white text-xs font-semibold px-3 py-2 rounded-xl transition";
+                } else {
+                    btn.className = "filter-btn bg-white text-slate-600 hover:bg-slate-100 border border-slate-200 text-xs font-semibold px-3 py-2 rounded-xl transition";
+                }
+            });
+            renderAssets();
+        }
+
+        function getStatusBadge(status) {
+            if (status === "Auditado OK") {
+                return `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800"><i class="ph-fill ph-check-circle"></i> Auditado OK</span>`;
+            }
+            if (status === "Con novedad") {
+                return `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-rose-100 text-rose-800"><i class="ph-fill ph-warning-circle"></i> Con novedad</span>`;
+            }
+            return `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800"><i class="ph-fill ph-clock"></i> Pendiente</span>`;
+        }
+
+        function renderAssets() {
+            const container = document.getElementById("assetsListContainer");
+            const searchQuery = document.getElementById("scanInput").value.trim().toLowerCase();
+            const viewMode = document.getElementById("viewModeSelect").value;
+
+            let filtered = assets.filter(item => {
+                const matchesStatus = currentFilterStatus === "TODOS" || item.auditStatus === currentFilterStatus;
+                const matchesSearch = !searchQuery || 
+                    item.sku.toLowerCase().includes(searchQuery) ||
+                    item.location.toLowerCase().includes(searchQuery) ||
+                    item.responsible.toLowerCase().includes(searchQuery) ||
+                    item.brand.toLowerCase().includes(searchQuery);
+                return matchesStatus && matchesSearch;
+            });
+
+            if (filtered.length === 0) {
+                container.innerHTML = `
+                    <div class="p-10 text-center space-y-2">
+                        <i class="ph-duotone ph-magnifying-glass text-4xl text-slate-300"></i>
+                        <p class="text-sm font-semibold text-slate-600">No se encontraron activos con ese filtro</p>
+                        <p class="text-xs text-slate-400">Prueba limpiando el buscador o cambiando el estado.</p>
+                    </div>
+                `;
+                document.getElementById("showingCountText").textContent = "Mostrando 0 registros";
+                return;
+            }
+
+            if (viewMode === "grouped") {
+                // Agrupar por SKU único
+                const groups = {};
+                filtered.forEach(a => {
+                    if (!groups[a.sku]) groups[a.sku] = [];
+                    groups[a.sku].push(a);
+                });
+
+                const groupKeys = Object.keys(groups);
+                document.getElementById("showingCountText").textContent = `Mostrando ${groupKeys.length} códigos únicos (${filtered.length} placas)`;
+
+                container.innerHTML = groupKeys.map(sku => {
+                    const list = groups[sku];
+                    const okCount = list.filter(x => x.auditStatus === "Auditado OK").length;
+                    const issueCount = list.filter(x => x.auditStatus === "Con novedad").length;
+                    const firstTarget = list.find(x => x.auditStatus === "Pendiente") || list[0];
+
+                    return `
+                        <div onclick="openAuditModal('${firstTarget.id}')" class="p-4 hover:bg-blue-50/50 cursor-pointer transition flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div class="space-y-1">
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <span class="font-mono font-extrabold text-sm sm:text-base text-slate-900">${sku}</span>
+                                    <span class="bg-slate-100 text-slate-700 text-xs font-bold px-2 py-0.5 rounded-md">${list.length} ${list.length === 1 ? 'placa' : 'placas'}</span>
+                                    <span class="text-xs text-slate-500">• ${firstTarget.type} ${firstTarget.brand ? '(' + firstTarget.brand + ')' : ''}</span>
+                                </div>
+                                <p class="text-xs text-slate-500">
+                                    Progreso del código: <strong class="text-emerald-600">${okCount} OK</strong>, 
+                                    <strong class="text-rose-600">${issueCount} con novedad</strong>, 
+                                    <strong>${list.length - okCount - issueCount} pendientes</strong>
+                                </p>
+                            </div>
+                            <button class="self-start sm:self-center bg-blue-50 text-blue-700 hover:bg-blue-100 text-xs font-bold px-3.5 py-2 rounded-xl transition flex items-center gap-1.5">
+                                <i class="ph-bold ph-clipboard-text"></i> Auditar
+                            </button>
+                        </div>
+                    `;
+                }).join("");
+                return;
+            }
+
+            // Vista Individual (79 placas)
+            document.getElementById("showingCountText").textContent = `Mostrando ${filtered.length} de ${assets.length} placas`;
+
+            container.innerHTML = filtered.map(asset => {
+                const unitBadge = asset.totalUnitsForSku > 1 
+                    ? `<span class="text-[11px] font-bold bg-blue-100 text-blue-800 px-2 py-0.5 rounded-md">Placa ${asset.unitIndex} de ${asset.totalUnitsForSku}</span>` 
+                    : "";
+                
+                const metaInfo = [
+                    asset.type,
+                    asset.brand ? `Marca: ${asset.brand}` : null,
+                    asset.location ? `Ubicación: ${asset.location}` : null,
+                    asset.responsible ? `Resp: ${asset.responsible}` : null
+                ].filter(Boolean).join(" • ");
+
+                return `
+                    <div onclick="openAuditModal('${asset.id}')" class="p-4 hover:bg-slate-50 cursor-pointer transition flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div class="space-y-1">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <span class="font-mono font-extrabold text-sm sm:text-base text-slate-900">${asset.sku}</span>
+                                ${unitBadge}
+                                ${getStatusBadge(asset.auditStatus)}
+                            </div>
+                            <p class="text-xs text-slate-500">${metaInfo}</p>
+                            ${asset.notes ? `<p class="text-xs text-rose-700 bg-rose-50 px-2.5 py-1 rounded-lg inline-block mt-1"><strong>Nota:</strong> ${asset.notes}</p>` : ""}
+                        </div>
+
+                        <div class="flex items-center justify-between sm:justify-end gap-3">
+                            ${asset.auditedAt ? `<span class="text-[11px] text-slate-400">${asset.auditedAt}</span>` : ""}
+                            <span class="bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 text-xs font-bold px-3.5 py-2 rounded-xl transition flex items-center gap-1">
+                                Verificar <i class="ph-bold ph-caret-right"></i>
+                            </span>
+                        </div>
+                    </div>
+                `;
+            }).join("");
+        }
+
+        // =========================================================================
+        // 4. MODAL DE AUDITORÍA DEL ACTIVO
+        // =========================================================================
+        function openAuditModal(assetId) {
+            const asset = assets.find(a => a.id === assetId);
+            if (!asset) return;
+
+            document.getElementById("editAssetId").value = asset.id;
+            document.getElementById("modalSkuTitle").textContent = asset.sku;
+
+            // Verificar si este SKU tiene múltiples placas para permitir cambiar entre ellas
+            const siblings = assets.filter(a => a.sku === asset.sku);
+            const dupBanner = document.getElementById("duplicateUnitBanner");
+            const unitSelector = document.getElementById("unitSelector");
+
+            if (siblings.length > 1) {
+                dupBanner.classList.remove("hidden");
+                document.getElementById("dupCountText").textContent = siblings.length;
+                unitSelector.innerHTML = siblings.map(s => `
+                    <option value="${s.id}" ${s.id === asset.id ? "selected" : ""}>
+                        Placa #${s.unitIndex} (${s.auditStatus})
+                    </option>
+                `).join("");
+            } else {
+                dupBanner.classList.add("hidden");
+            }
+
+            // Cargar valores en el formulario
+            document.getElementById("chkLabel").checked = asset.checks?.label ?? true;
+            document.getElementById("chkPower").checked = asset.checks?.power ?? true;
+            document.getElementById("chkPeripherals").checked = asset.checks?.peripherals ?? true;
+            document.getElementById("chkLocation").checked = asset.checks?.location ?? true;
+
+            document.getElementById("editType").value = asset.type || "Computador (PC)";
+            document.getElementById("editBrand").value = asset.brand || "";
+            document.getElementById("editLocation").value = asset.location || "";
+            document.getElementById("editResponsible").value = asset.responsible || "";
+            document.getElementById("editPhysicalState").value = asset.physicalState || "Operativo";
+            
+            // Si estaba pendiente, sugerir automáticamente "Auditado OK" al abrir para agilizar
+            document.getElementById("editAuditStatus").value = asset.auditStatus === "Pendiente" ? "Auditado OK" : asset.auditStatus;
+            document.getElementById("editNotes").value = asset.notes || "";
+
+            document.getElementById("lastAuditTimestamp").textContent = asset.auditedAt 
+                ? `Última verificación registrada: ${asset.auditedAt}` 
+                : "Este activo aún no ha sido verificado.";
+
+            document.getElementById("auditModal").classList.remove("hidden");
+        }
+
+        function switchSelectedUnit(newAssetId) {
+            openAuditModal(newAssetId);
+        }
+
+        function closeAuditModal() {
+            document.getElementById("auditModal").classList.add("hidden");
+            document.getElementById("scanInput").value = "";
+            renderAssets();
+        }
+
+        function saveAudit(event) {
+            event.preventDefault();
+            const id = document.getElementById("editAssetId").value;
+            const idx = assets.findIndex(a => a.id === id);
+            if (idx === -1) return;
+
+            const now = new Date();
+            const formattedDate = now.toLocaleDateString("es-CO") + " " + now.toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" });
+
+            assets[idx] = {
+                ...assets[idx],
+                type: document.getElementById("editType").value,
+                brand: document.getElementById("editBrand").value.trim(),
+                location: document.getElementById("editLocation").value.trim(),
+                responsible: document.getElementById("editResponsible").value.trim(),
+                physicalState: document.getElementById("editPhysicalState").value,
+                auditStatus: document.getElementById("editAuditStatus").value,
+                checks: {
+                    label: document.getElementById("chkLabel").checked,
+                    power: document.getElementById("chkPower").checked,
+                    peripherals: document.getElementById("chkPeripherals").checked,
+                    location: document.getElementById("chkLocation").checked
+                },
+                notes: document.getElementById("editNotes").value.trim(),
+                auditedAt: formattedDate
+            };
+
+            saveInventory();
+            updateDashboardStats();
+            closeAuditModal();
+            showToast(`Auditoría guardada: ${assets[idx].sku}`);
+        }
+
+        // =========================================================================
+        // 5. IMPORTACIÓN DE NUEVOS CÓDIGOS Y EXPORTACIÓN A EXCEL (CSV)
+        // =========================================================================
+        function openImportModal() {
+            document.getElementById("importTextarea").value = "";
+            document.getElementById("importModal").classList.remove("hidden");
+        }
+
+        function closeImportModal() {
+            document.getElementById("importModal").classList.add("hidden");
+        }
+
+        function recalcSkuCounts() {
+            const counts = {};
+            assets.forEach(a => counts[a.sku] = (counts[a.sku] || 0) + 1);
+            const seen = {};
+            assets.forEach(a => {
+                seen[a.sku] = (seen[a.sku] || 0) + 1;
+                a.unitIndex = seen[a.sku];
+                a.totalUnitsForSku = counts[a.sku];
+            });
+        }
+
+        function addSingleAsset(sku) {
+            const defaults = inferAssetDefaults(sku);
+            const newItem = {
+                id: `ACT-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+                sku: sku,
+                unitIndex: 1,
+                totalUnitsForSku: 1,
+                type: defaults.type,
+                brand: defaults.brand,
+                location: "",
+                responsible: "",
+                physicalState: "Operativo",
+                auditStatus: "Pendiente",
+                checks: { label: true, power: true, peripherals: true, location: true },
+                notes: "",
+                auditedAt: null
+            };
+            assets.unshift(newItem);
+            recalcSkuCounts();
+            saveInventory();
+            updateDashboardStats();
+            renderAssets();
+            return newItem;
+        }
+
+        function processImportCodes() {
+            const text = document.getElementById("importTextarea").value;
+            const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+            if (lines.length === 0) {
+                showToast("Escribe al menos un código", "error");
+                return;
+            }
+            lines.forEach(code => addSingleAsset(code));
+            refreshKnownSkuDatalist();
+            closeImportModal();
+            showToast(`Se agregaron ${lines.length} código(s) al inventario`);
+        }
+
+        // Exportar a CSV compatible con Excel (con BOM UTF-8 para tildes)
+        function exportToCSV() {
+            const headers = [
+                "ID Registro", "Codigo / SKU", "Placa #", "Total Placas Codigo",
+                "Tipo Equipo", "Marca", "Ubicacion / Oficina", "Responsable",
+                "Estado Fisico", "Resultado Auditoria", "Placa Legible",
+                "Enciende OK", "Perifericos OK", "Ubicacion Coincide",
+                "Observaciones", "Fecha Hora Auditoria"
+            ];
+
+            const rows = assets.map(a => [
+                a.id,
+                a.sku,
+                a.unitIndex,
+                a.totalUnitsForSku,
+                a.type,
+                a.brand,
+                a.location,
+                a.responsible,
+                a.physicalState,
+                a.auditStatus,
+                a.checks?.label ? "SI" : "NO",
+                a.checks?.power ? "SI" : "NO",
+                a.checks?.peripherals ? "SI" : "NO",
+                a.checks?.location ? "SI" : "NO",
+                `"${(a.notes || "").replace(/"/g, '""')}"`,
+                a.auditedAt || "Sin auditar"
+            ]);
+
+            const csvContent = "\uFEFF" + [headers.join(";"), ...rows.map(r => r.join(";"))].join("\n");
+            const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement("a");
+            const dateStr = new Date().toISOString().slice(0, 10);
+            link.href = url;
+            link.download = `Informe_Auditoria_TIC_${dateStr}.csv`;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(url);
+
+            showToast("Informe Excel (.CSV) descargado");
+        }
+
+        function confirmResetData() {
+            showCustomDialog({
+                title: "Restablecer inventario inicial",
+                message: "¿Estás seguro de reiniciar toda la auditoría a los 79 códigos originales? Se borrarán los cambios guardados.",
+                confirmText: "Sí, restablecer",
+                danger: true,
+                onConfirm: () => {
+                    localStorage.removeItem(STORAGE_KEY);
+                    loadInventory();
+                    updateDashboardStats();
+                    renderAssets();
+                    showToast("Inventario restablecido a 79 placas");
+                }
+            });
+        }
+
+        // =========================================================================
+        // 6. UTILIDADES DE INTERFAZ (Toasts y Diálogos sin alert/confirm)
+        // =========================================================================
+        function showToast(message, type = "success") {
+            const toast = document.getElementById("toast");
+            const icon = document.getElementById("toastIcon");
+            const text = document.getElementById("toastText");
+
+            text.textContent = message;
+            icon.className = type === "error" 
+                ? "ph-fill ph-warning-circle text-rose-400 text-lg" 
+                : "ph-fill ph-check-circle text-emerald-400 text-lg";
+
+            toast.classList.remove("translate-y-20", "opacity-0");
+            setTimeout(() => {
+                toast.classList.add("translate-y-20", "opacity-0");
+            }, 3000);
+        }
+
+        function showCustomDialog({ title, message, confirmText = "Aceptar", danger = false, onConfirm }) {
+            const dialog = document.getElementById("customDialog");
+            document.getElementById("dialogTitle").textContent = title;
+            document.getElementById("dialogMessage").textContent = message;
+
+            const iconDiv = document.getElementById("dialogIcon");
+            iconDiv.className = danger 
+                ? "p-2.5 rounded-xl bg-rose-100 text-rose-600 shrink-0" 
+                : "p-2.5 rounded-xl bg-blue-100 text-blue-700 shrink-0";
+
+            const btnContainer = document.getElementById("dialogButtons");
+            btnContainer.innerHTML = "";
+
+            const cancelBtn = document.createElement("button");
+            cancelBtn.className = "px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold";
+            cancelBtn.textContent = "Cancelar";
+            cancelBtn.onclick = () => dialog.classList.add("hidden");
+
+            const okBtn = document.createElement("button");
+            okBtn.className = danger 
+                ? "px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold"
+                : "px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold";
+            okBtn.textContent = confirmText;
+            okBtn.onclick = () => {
+                dialog.classList.add("hidden");
+                if (onConfirm) onConfirm();
+            };
+
+            btnContainer.appendChild(cancelBtn);
+            btnContainer.appendChild(okBtn);
+            dialog.classList.remove("hidden");
+        }
+
+        // Eventos del buscador y lector USB (Enter)
+        document.getElementById("scanInput").addEventListener("input", () => {
+            renderAssets();
+        });
+
+        document.getElementById("scanInput").addEventListener("keydown", (e) => {
+            if (e.key === "Enter") {
+                e.preventDefault();
+                handleManualScanSubmit();
+            }
+        });
+
+        // Auto-cambiar estado de auditoría a "Con novedad" si se desmarca algún check o el estado físico no es Operativo
+        ["chkLabel", "chkPower", "chkPeripherals", "chkLocation", "editPhysicalState"].forEach(id => {
+            document.getElementById(id).addEventListener("change", () => {
+                const allChecked = document.getElementById("chkLabel").checked &&
+                                   document.getElementById("chkPower").checked &&
+                                   document.getElementById("chkPeripherals").checked &&
+                                   document.getElementById("chkLocation").checked;
+                const phys = document.getElementById("editPhysicalState").value;
+
+                if (!allChecked || phys !== "Operativo") {
+                    document.getElementById("editAuditStatus").value = "Con novedad";
+                } else {
+                    document.getElementById("editAuditStatus").value = "Auditado OK";
+                }
+            });
+        });
+
+        // Inicialización al cargar la página
+        window.onload = function () {
+            loadInventory();
+            refreshKnownSkuDatalist();
+            updateDashboardStats();
+            renderAssets();
+        };
+    </script>
+</body>
+</html>
