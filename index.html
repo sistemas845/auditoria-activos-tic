@@ -111,6 +111,16 @@
                 </div>
                 <div id="reader" class="w-full max-w-md mx-auto overflow-hidden rounded-xl bg-black"></div>
                 <p id="cameraStatus" class="text-center text-xs text-slate-400 mt-2">Iniciando sensor óptico...</p>
+                <div class="mt-2.5 flex flex-wrap items-center justify-center gap-2">
+                    <button type="button" onclick="captureLiveFrameForScan()" class="bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold px-3 py-1.5 rounded-lg transition flex items-center gap-1.5">
+                        <i class="ph-bold ph-scan"></i>
+                        <span>Capturar y Leer Ahora</span>
+                    </button>
+                    <button type="button" onclick="openPhotoScanFromDiag()" class="bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold px-3 py-1.5 rounded-lg transition flex items-center gap-1.5">
+                        <i class="ph-bold ph-image"></i>
+                        <span>Subir / Tomar Foto</span>
+                    </button>
+                </div>
                 <div id="cameraDiagnosticBox" class="hidden mt-3 bg-rose-950/70 border border-rose-500/40 rounded-xl p-3 text-left text-xs text-rose-100 space-y-1.5">
                     <div class="flex items-center gap-1.5 font-bold text-rose-300">
                         <i class="ph-fill ph-warning-circle text-base"></i>
@@ -485,6 +495,9 @@
         let currentFilterStatus = "TODOS";
         let html5QrCode = null;
         let isCameraRunning = false;
+        let nativeBarcodeDetector = null;
+        let nativeScanInterval = null;
+        let isProcessingDecodedValue = false;
 
         function inferAssetDefaults(sku) {
             const upper = String(sku || "").toUpperCase();
@@ -783,6 +796,8 @@
         async function stopCameraScanner() {
             const wrapper = document.getElementById("cameraWrapper");
             const btnText = document.getElementById("btnCameraText");
+            stopNativeBarcodeLoop();
+            isProcessingDecodedValue = false;
             if (html5QrCode && isCameraRunning) {
                 try {
                     await html5QrCode.stop();
@@ -795,101 +810,178 @@
             btnText.textContent = "Escanear con Cámara";
         }
 
-        // Respaldo por Foto: cargar imagen, intentar decodificar con html5-qrcode y permitir confirmar/seleccionar código
-        async function handlePhotoSelected(event) {
-            const file = event.target.files && event.target.files[0];
-            if (!file) return;
+        function handleBarcodeMatch(decodedText) {
+            if (!decodedText || isProcessingDecodedValue) return;
+            const clean = decodedText.trim();
+            if (!clean) return;
+            isProcessingDecodedValue = true;
+            playBeep();
+            stopCameraScanner();
+            processScannedCode(clean);
+        }
 
-            refreshKnownSkuDatalist();
-            const fallbackBox = document.getElementById("photoFallbackWrapper");
-            const previewImg = document.getElementById("photoPreviewImg");
-            const placeholderEl = document.getElementById("photoPreviewPlaceholder");
-            const statusEl = document.getElementById("photoScanStatus");
-            const codeInput = document.getElementById("photoDetectedCodeInput");
+        function stopNativeBarcodeLoop() {
+            if (nativeScanInterval) {
+                clearInterval(nativeScanInterval);
+                nativeScanInterval = null;
+            }
+        }
 
-            const objectUrl = URL.createObjectURL(file);
-            previewImg.src = objectUrl;
-            previewImg.classList.remove("hidden");
-            placeholderEl.classList.add("hidden");
-            fallbackBox.classList.remove("hidden");
-            codeInput.value = "";
-            statusEl.textContent = "Analizando imagen de la placa...";
-
+        async function initNativeBarcodeDetector() {
+            if (typeof window.BarcodeDetector !== "function") return null;
             try {
-                if (typeof Html5Qrcode !== "undefined") {
+                if (typeof window.BarcodeDetector.getSupportedFormats === "function") {
+                    const supported = await window.BarcodeDetector.getSupportedFormats();
+                    const desired = ["code_128", "code_39", "ean_13", "qr_code"].filter(f => supported.includes(f));
+                    return new window.BarcodeDetector({ formats: desired.length > 0 ? desired : supported });
+                }
+                return new window.BarcodeDetector({ formats: ["code_128", "code_39", "ean_13", "qr_code"] });
+            } catch (e) {
+                return null;
+            }
+        }
+
+        function startNativeBarcodeLoop() {
+            stopNativeBarcodeLoop();
+            if (!nativeBarcodeDetector) return;
+            nativeScanInterval = setInterval(async () => {
+                if (!isCameraRunning || isProcessingDecodedValue) return;
+                const videoEl = document.querySelector("#reader video");
+                if (!videoEl || videoEl.readyState < 2) return;
+                try {
+                    const barcodes = await nativeBarcodeDetector.detect(videoEl);
+                    if (Array.isArray(barcodes) && barcodes.length > 0 && barcodes[0].rawValue) {
+                        handleBarcodeMatch(barcodes[0].rawValue);
+                    }
+                } catch (e) {
+                    // Ignorar errores transitorios de cuadro
+                }
+            }, 220);
+        }
+
+        async function captureLiveFrameForScan() {
+            const statusEl = document.getElementById("cameraStatus");
+            const videoEl = document.querySelector("#reader video");
+            if (!isCameraRunning || !videoEl || videoEl.videoWidth === 0) {
+                showToast("Primero inicia la cámara", "error");
+                return;
+            }
+
+            statusEl.textContent = "Capturando imagen de alta nitidez para decodificar...";
+            const canvas = document.createElement("canvas");
+            canvas.width = videoEl.videoWidth;
+            canvas.height = videoEl.videoHeight;
+            const ctx = canvas.getContext("2d");
+            ctx.drawImage(videoEl, 0, 0, canvas.width, canvas.height);
+
+            if (nativeBarcodeDetector) {
+                try {
+                    const codes = await nativeBarcodeDetector.detect(canvas);
+                    if (Array.isArray(codes) && codes.length > 0 && codes[0].rawValue) {
+                        handleBarcodeMatch(codes[0].rawValue);
+                        return;
+                    }
+                } catch (e) {}
+            }
+
+            canvas.toBlob(async (blob) => {
+                if (!blob) {
+                    statusEl.textContent = "No se pudo capturar el cuadro. Intenta con 'Subir / Tomar Foto'.";
+                    return;
+                }
+                try {
+                    const file = new File([blob], "captura_placa.jpg", { type: "image/jpeg" });
                     const tempScanner = html5QrCode || new Html5Qrcode("reader");
                     const decoded = await tempScanner.scanFile(file, true);
                     if (decoded && decoded.trim()) {
-                        codeInput.value = decoded.trim();
-                        statusEl.textContent = `Código leído en la foto: ${decoded.trim()}. Verifica y abre la ficha.`;
-                        playBeep();
+                        handleBarcodeMatch(decoded.trim());
                         return;
                     }
-                }
-            } catch (scanErr) {
-                console.warn("Decodificación automática de foto no disponible o sin lectura clara:", scanErr);
-            }
-
-            statusEl.textContent = "Foto cargada. Selecciona o escribe el código de la placa y pulsa 'Abrir Ficha'.";
-            codeInput.focus();
+                } catch (e) {}
+                statusEl.textContent = "No se detectó el código en el cuadro. Aleja un poco la placa (12-18 cm), mejora la luz o usa 'Subir / Tomar Foto'.";
+            }, "image/jpeg", 0.92);
         }
 
-        function confirmPhotoCodeAudit() {
-            const codeVal = document.getElementById("photoDetectedCodeInput").value.trim();
-            if (!codeVal) {
-                showToast("Escribe o selecciona un código de placa", "error");
+        async function startCameraScanner() {
+            const wrapper = document.getElementById("cameraWrapper");
+            const statusEl = document.getElementById("cameraStatus");
+            const btnText = document.getElementById("btnCameraText");
+
+            wrapper.classList.remove("hidden");
+            setCameraDiagnostic(null);
+            isProcessingDecodedValue = false;
+            statusEl.textContent = "Verificando contexto seguro y disponibilidad de cámara...";
+
+            if (!window.isSecureContext) {
+                const diag = diagnoseCameraError(new Error("NonSecureContext"));
+                statusEl.textContent = "No se pudo iniciar la cámara en este contexto.";
+                setCameraDiagnostic(diag.title, diag.code, diag.guide, diag.showPhotoAction);
+                showToast("Contexto no seguro: usa Foto o Buscador", "error");
                 return;
             }
-            processScannedCode(codeVal);
-        }
 
-        function closePhotoFallback() {
-            document.getElementById("photoFallbackWrapper").classList.add("hidden");
-            const fileInput = document.getElementById("photoScanInput");
-            if (fileInput) fileInput.value = "";
-        }
-
-        // Beep acústico generado por navegador al escanear
-        function playBeep() {
             try {
-                const ctx = new (window.AudioContext || window.webkitAudioContext)();
-                const osc = ctx.createOscillator();
-                const gain = ctx.createGain();
-                osc.type = "sine";
-                osc.frequency.setValueAtTime(880, ctx.currentTime);
-                gain.gain.setValueAtTime(0.15, ctx.currentTime);
-                osc.connect(gain);
-                gain.connect(ctx.destination);
-                osc.start();
-                osc.stop(ctx.currentTime + 0.12);
-            } catch (e) {}
-        }
+                await probeGetUserMediaFallback();
+                nativeBarcodeDetector = await initNativeBarcodeDetector();
 
-        // Procesar código escaneado o ingresado
-        function processScannedCode(rawCode) {
-            if (!rawCode) return;
-            // Limpiar posibles asteriscos si escanearon Code 39
-            const cleanCode = rawCode.replace(/^\*+|\*+$/g, "").trim();
+                if (!html5QrCode) {
+                    html5QrCode = new Html5Qrcode("reader");
+                }
 
-            // Buscar coincidencias exactas (ignorando mayúsculas/minúsculas)
-            const matches = assets.filter(a => a.sku.toLowerCase() === cleanCode.toLowerCase());
+                // Recuadro amplio y horizontal para códigos Code 128 largos como TIC-GOB-PC-0031
+                const config = {
+                    fps: 15,
+                    qrbox: (viewfinderWidth, viewfinderHeight) => {
+                        const width = Math.min(Math.floor(viewfinderWidth * 0.9), 420);
+                        const height = Math.min(Math.floor(viewfinderHeight * 0.55), 180);
+                        return {
+                            width: Math.max(240, width),
+                            height: Math.max(110, height)
+                        };
+                    },
+                    videoConstraints: {
+                        width: { ideal: 1280 },
+                        height: { ideal: 720 }
+                    },
+                    formatsToSupport: [
+                        Html5QrcodeSupportedFormats.CODE_128,
+                        Html5QrcodeSupportedFormats.CODE_39,
+                        Html5QrcodeSupportedFormats.QR_CODE,
+                        Html5QrcodeSupportedFormats.EAN_13
+                    ]
+                };
 
-            if (matches.length > 0) {
-                // Priorizar la primera unidad pendiente si hay duplicados
-                const target = matches.find(m => m.auditStatus === "Pendiente") || matches[0];
-                openAuditModal(target.id);
-                showToast(`Código detectado: ${target.sku}`);
-            } else {
-                // Ofrecer crear el activo al instante si no existe
-                showCustomDialog({
-                    title: "Código no registrado en inventario",
-                    message: `El código "${cleanCode}" no está en la lista actual. ¿Deseas registrarlo ahora y abrir su ficha de auditoría?`,
-                    confirmText: "Crear y Auditar",
-                    onConfirm: () => {
-                        const newAsset = addSingleAsset(cleanCode);
-                        openAuditModal(newAsset.id);
-                    }
-                });
+                try {
+                    await html5QrCode.start(
+                        { facingMode: { ideal: "environment" } },
+                        config,
+                        (decodedText) => {
+                            handleBarcodeMatch(decodedText);
+                        },
+                        () => { /* Ignorar lecturas fallidas cuadro a cuadro */ }
+                    );
+                } catch (envErr) {
+                    // Respaldo con cualquier cámara disponible si 'environment' falla en html5-qrcode
+                    await html5QrCode.start(
+                        { facingMode: "user" },
+                        config,
+                        (decodedText) => {
+                            handleBarcodeMatch(decodedText);
+                        },
+                        () => { /* Ignorar lecturas fallidas cuadro a cuadro */ }
+                    );
+                }
+
+                isCameraRunning = true;
+                btnText.textContent = "Detener Cámara";
+                startNativeBarcodeLoop();
+                statusEl.textContent = "Cámara activa. Coloca todo el código de barras en horizontal con buen enfoque (a unos 12–18 cm).";
+            } catch (err) {
+                console.error("Error de cámara:", err);
+                const diag = diagnoseCameraError(err);
+                statusEl.textContent = "No se pudo iniciar la cámara.";
+                setCameraDiagnostic(diag.title, diag.code, diag.guide, diag.showPhotoAction);
+                showToast("No se pudo iniciar la cámara", "error");
             }
         }
 
